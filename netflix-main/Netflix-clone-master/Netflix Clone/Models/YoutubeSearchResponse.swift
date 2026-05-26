@@ -2,24 +2,24 @@
 //  YoutubeSearchResponse.swift
 //  Netflix Clone
 //
-//  Created by Mac OS 13 on 19/05/2026.
-//
 
 import Foundation
 
-
-
 struct YoutubeSearchResponse: Codable {
-    let items: [VideoElement]
+    let items: [VideoElement]?
+    let error: YoutubeAPIError?
 }
 
+struct YoutubeAPIError: Codable {
+    let code: Int?
+    let message: String?
+}
 
 struct VideoElement: Codable {
     let id: IdVideoElement
 }
 
-
 struct IdVideoElement: Codable {
-    let kind: String
-    let videoId: String
+    let kind: String?
+    let videoId: String?
 }

@@ -6,7 +6,7 @@
 import Foundation
 import UIKit
 import CoreData
-
+import FirebaseAuth
 
 class DataPersistenceManager {
     
@@ -14,19 +14,52 @@ class DataPersistenceManager {
         case failedToSaveData
         case failedToFetchData
         case failedToDeleteData
+        case userNotLoggedIn
     }
     
     static let shared = DataPersistenceManager()
     
+    private func currentUserId() -> String? {
+        return Auth.auth().currentUser?.uid
+    }
     
-    func downloadTitleWith(model: Title, completion: @escaping (Result<Void, Error>) -> Void) {
-        
-        guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else {
+    // MARK: - Lưu phim yêu thích theo tài khoản
+    
+    func downloadTitleWith(
+        model: Title,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let userId = currentUserId() else {
+            completion(.failure(DatabasError.userNotLoggedIn))
             return
         }
         
+        guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else {
+            completion(.failure(DatabasError.failedToSaveData))
+            return
+        }
         
         let context = appDelegate.persistentContainer.viewContext
+        
+        // Kiểm tra phim đã có trong tài khoản này chưa
+        let request: NSFetchRequest<TitleItem> = TitleItem.fetchRequest()
+        request.predicate = NSPredicate(
+            format: "id == %d AND userId == %@",
+            Int64(model.id),
+            userId
+        )
+        
+        do {
+            let existingItems = try context.fetch(request)
+            
+            if !existingItems.isEmpty {
+                completion(.success(()))
+                return
+            }
+        } catch {
+            completion(.failure(DatabasError.failedToFetchData))
+            return
+        }
         
         let item = TitleItem(context: context)
         
@@ -40,6 +73,8 @@ class DataPersistenceManager {
         item.vote_count = Int64(model.vote_count)
         item.vote_average = model.vote_average
         
+        // Dòng quan trọng: phim này thuộc tài khoản nào
+        item.userId = userId
         
         do {
             try context.save()
@@ -49,37 +84,50 @@ class DataPersistenceManager {
         }
     }
     
+    // MARK: - Lấy danh sách phim yêu thích của tài khoản hiện tại
     
-    func fetchingTitlesFromDataBase(completion: @escaping (Result<[TitleItem], Error>) -> Void) {
+    func fetchingTitlesFromDataBase(
+        completion: @escaping (Result<[TitleItem], Error>) -> Void
+    ) {
+        guard let userId = currentUserId() else {
+            completion(.success([]))
+            return
+        }
         
         guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else {
+            completion(.failure(DatabasError.failedToFetchData))
             return
         }
         
         let context = appDelegate.persistentContainer.viewContext
         
-        let request: NSFetchRequest<TitleItem>
+        let request: NSFetchRequest<TitleItem> = TitleItem.fetchRequest()
         
-        request = TitleItem.fetchRequest()
+        request.predicate = NSPredicate(
+            format: "userId == %@",
+            userId
+        )
         
         do {
-            
             let titles = try context.fetch(request)
             completion(.success(titles))
-            
         } catch {
             completion(.failure(DatabasError.failedToFetchData))
         }
     }
     
-    func deleteTitleWith(model: TitleItem, completion: @escaping (Result<Void, Error>)-> Void) {
-        
+    // MARK: - Xóa phim yêu thích
+    
+    func deleteTitleWith(
+        model: TitleItem,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
         guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else {
+            completion(.failure(DatabasError.failedToDeleteData))
             return
         }
         
         let context = appDelegate.persistentContainer.viewContext
-        
         
         context.delete(model)
         
@@ -89,6 +137,5 @@ class DataPersistenceManager {
         } catch {
             completion(.failure(DatabasError.failedToDeleteData))
         }
-        
     }
 }

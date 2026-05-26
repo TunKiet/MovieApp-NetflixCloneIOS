@@ -4,6 +4,7 @@
 //
 
 import UIKit
+import FirebaseAuth
 import YouTubeiOSPlayerHelper
 
 class TitlePreviewViewController: UIViewController {
@@ -98,6 +99,18 @@ class TitlePreviewViewController: UIViewController {
         button.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
         return button
     }()
+    
+    private let videoErrorLabel: UILabel = {
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.text = "Không tìm thấy trailer cho phim này."
+        label.font = .systemFont(ofSize: 15, weight: .regular)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.isHidden = true
+        return label
+    }()
 
     // MARK: - Lifecycle
     
@@ -130,10 +143,17 @@ class TitlePreviewViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         
-        guard hasLoadedVideo == false,
-              let videoId = pendingVideoId else {
+        guard hasLoadedVideo == false else {
             return
         }
+        
+        guard let videoId = pendingVideoId, !videoId.isEmpty else {
+            videoErrorLabel.isHidden = false
+            hasLoadedVideo = true
+            return
+        }
+        
+        videoErrorLabel.isHidden = true
         
         playerView.load(
             withVideoId: videoId,
@@ -154,6 +174,7 @@ class TitlePreviewViewController: UIViewController {
         scrollView.addSubview(contentView)
         
         contentView.addSubview(playerView)
+        contentView.addSubview(videoErrorLabel)
         contentView.addSubview(titleLabel)
         contentView.addSubview(overviewLabel)
         contentView.addSubview(ratingTitleLabel)
@@ -221,7 +242,11 @@ class TitlePreviewViewController: UIViewController {
             playerView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             playerView.heightAnchor.constraint(equalToConstant: 280),
             
-            titleLabel.topAnchor.constraint(equalTo: playerView.bottomAnchor, constant: 20),
+            videoErrorLabel.topAnchor.constraint(equalTo: playerView.bottomAnchor, constant: 8),
+            videoErrorLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            videoErrorLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            
+            titleLabel.topAnchor.constraint(equalTo: videoErrorLabel.bottomAnchor, constant: 20),
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
             titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
             
@@ -278,25 +303,31 @@ class TitlePreviewViewController: UIViewController {
         }
     }
     
+    private func currentUserIdForRating() -> String {
+        return Auth.auth().currentUser?.uid ?? "guest"
+    }
+
     private func normalizedTitleName() -> String {
         return currentTitleName
             .lowercased()
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: " ", with: "_")
     }
-    
+
     private func ratingNameKey() -> String {
-        return "rating_name_\(normalizedTitleName())"
+        let userId = currentUserIdForRating()
+        return "rating_user_\(userId)_name_\(normalizedTitleName())"
     }
-    
+
     private func ratingIdKey() -> String? {
         guard let currentTitle = currentTitle else {
             return nil
         }
         
-        return "rating_id_\(currentTitle.id)"
+        let userId = currentUserIdForRating()
+        return "rating_user_\(userId)_id_\(currentTitle.id)"
     }
-    
+
     private func saveRating() {
         guard !currentTitleName.isEmpty || currentTitle != nil else {
             return
@@ -310,7 +341,7 @@ class TitlePreviewViewController: UIViewController {
             UserDefaults.standard.set(selectedRating, forKey: idKey)
         }
     }
-    
+
     private func loadSavedRating() {
         guard !currentTitleName.isEmpty || currentTitle != nil else {
             updateRatingUI()
@@ -483,7 +514,9 @@ class TitlePreviewViewController: UIViewController {
         self.currentTitle = title
         self.currentTitleName = model.title
         self.backButtonTitle = backButtonTitle
-        self.pendingVideoId = model.youtubeView.id.videoId
+        
+        let videoId = model.youtubeView.id.videoId ?? ""
+        self.pendingVideoId = videoId
         self.hasLoadedVideo = false
         
         titleLabel.text = model.title
